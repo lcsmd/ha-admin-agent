@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home Assistant AI Admin</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .message {
+            animation: fadeIn 0.3s ease-out;
+        }
+        .typing-indicator {
+            display: inline-flex;
+            gap: 4px;
+        }
+        .typing-indicator span {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #3b82f6;
+            animation: typing 1.4s infinite;
+        }
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+            30% { transform: translateY(-10px); opacity: 1; }
+        }
+        .card-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .chat-container {
+            height: calc(100vh - 280px);
+        }
+        @media (max-width: 768px) {
+            .chat-container {
+                height: calc(100vh - 350px);
+            }
+        }
+        .sidebar-card {
+            transition: all 0.3s ease;
+        }
+        .sidebar-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        .recording {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(1.1); }
+        }
+        .voice-btn {
+            transition: all 0.3s ease;
+        }
+        .voice-btn:hover {
+            transform: scale(1.05);
+        }
+        .voice-btn.active {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900 min-h-screen text-white">
+    <div class="container mx-auto px-4 py-4 md:py-6">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between mb-6 md:mb-8 gap-4">
+            <div class="flex items-center gap-3 md:gap-4">
+                <div class="w-10 h-10 md:w-12 md:h-12 bg-blue-500 rounded-lg flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-home text-xl md:text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl md:text-3xl font-bold">Home Assistant AI Admin</h1>
+                    <p class="text-blue-300 text-xs md:text-sm" id="status">Connecting...</p>
+                </div>
+            </div>
+            <div class="flex gap-2 md:gap-3 flex-wrap w-full md:w-auto">
+                <button id="ttsToggle" class="px-3 md:px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg transition text-sm md:text-base" title="Toggle Text-to-Speech">
+                    <i class="fas fa-volume-up"></i> <span id="ttsStatus" class="hidden sm:inline">TTS Off</span>
+                </button>
+                <button id="refreshBtn" class="px-3 md:px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg transition text-sm md:text-base">
+                    <i class="fas fa-sync-alt"></i> <span class="hidden sm:inline">Refresh</span>
+                </button>
+                <button id="resetBtn" class="px-3 md:px-4 py-2 bg-red-500/80 hover:bg-red-500 rounded-lg transition text-sm md:text-base">
+                    <i class="fas fa-trash"></i> <span class="hidden sm:inline">Reset</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 md:gap-6">
+            <!-- Sidebar -->
+            <div class="lg:col-span-1 space-y-3 md:space-y-4">
+                <!-- System Info -->
+                <div class="sidebar-card bg-white/10 backdrop-blur-lg rounded-xl p-4 md:p-5 border border-white/20">
+                    <h3 class="text-base md:text-lg font-semibold mb-3 md:mb-4 flex items-center gap-2">
+                        <i class="fas fa-info-circle text-blue-400"></i>
+                        System Info
+                    </h3>
+                    <div class="space-y-3 text-sm">
+                        <div class="flex justify-between">
+                            <span class="text-gray-300">Version:</span>
+                            <span id="haVersion" class="font-mono">...</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-300">Location:</span>
+                            <span id="haLocation">...</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-300">LLM:</span>
+                            <span id="llmModel" class="text-xs">...</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-300">SSH:</span>
+                            <span id="sshStatus" class="text-xs px-2 py-1 rounded-full">...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Stats -->
+                <div class="sidebar-card bg-white/10 backdrop-blur-lg rounded-xl p-4 md:p-5 border border-white/20">
+                    <h3 class="text-base md:text-lg font-semibold mb-3 md:mb-4 flex items-center gap-2">
+                        <i class="fas fa-chart-bar text-green-400"></i>
+                        Quick Stats
+                    </h3>
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-300">Entities</span>
+                            <span id="entityCount" class="text-2xl font-bold text-blue-400">0</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-300">Areas</span>
+                            <span id="areaCount" class="text-2xl font-bold text-purple-400">0</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-300">Automations</span>
+                            <span id="automationCount" class="text-2xl font-bold text-green-400">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Example Commands -->
+                <div class="sidebar-card bg-white/10 backdrop-blur-lg rounded-xl p-4 md:p-5 border border-white/20 hidden lg:block">
+                    <h3 class="text-base md:text-lg font-semibold mb-3 md:mb-4 flex items-center gap-2">
+                        <i class="fas fa-lightbulb text-yellow-400"></i>
+                        Examples
+                    </h3>
+                    <div class="space-y-2 text-xs">
+                        <button class="example-cmd w-full text-left p-2 hover:bg-white/10 rounded-lg transition">
+                            "Show all lights"
+                        </button>
+                        <button class="example-cmd w-full text-left p-2 hover:bg-white/10 rounded-lg transition">
+                            "Create area Office"
+                        </button>
+                        <button class="example-cmd w-full text-left p-2 hover:bg-white/10 rounded-lg transition">
+                            "List automations"
+                        </button>
+                        <button class="example-cmd w-full text-left p-2 hover:bg-white/10 rounded-lg transition">
+                            "Turn on bedroom light"
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Chat Area -->
+            <div class="lg:col-span-3">
+                <div class="bg-white/10 backdrop-blur-lg rounded-xl border border-white/20 overflow-hidden">
+                    <!-- Chat Messages -->
+                    <div id="chatMessages" class="chat-container overflow-y-auto p-3 md:p-6 space-y-3 md:space-y-4">
+                        <div class="message flex gap-3">
+                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center flex-shrink-0">
+                                <i class="fas fa-robot"></i>
+                            </div>
+                            <div class="flex-1">
+                                <div class="bg-white/20 rounded-2xl rounded-tl-none p-3 md:p-4">
+                                    <p class="text-sm md:text-base">Hello! I'm your Home Assistant AI admin. I can help you manage your Home Assistant instance using natural language. Try asking me to:</p>
+                                    <ul class="mt-2 space-y-1 ml-4 list-disc text-sm md:text-base">
+                                        <li>Show entities, areas, or automations</li>
+                                        <li>Control devices</li>
+                                        <li>Create or modify automations</li>
+                                        <li>Configure settings</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Input Area -->
+                    <div class="border-t border-white/20 p-3 md:p-4 bg-white/5">
+                        <div class="flex gap-2 md:gap-3">
+                            <button 
+                                id="voiceBtn" 
+                                class="voice-btn px-3 md:px-4 py-2 md:py-3 bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 rounded-lg font-semibold transition flex-shrink-0"
+                                title="Voice Input (Click to speak)"
+                            >
+                                <i class="fas fa-microphone text-sm md:text-base"></i>
+                            </button>
+                            <input 
+                                type="text" 
+                                id="messageInput" 
+                                placeholder="Ask me anything..." 
+                                class="flex-1 px-3 md:px-4 py-2 md:py-3 bg-white/10 border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-white placeholder-gray-400 text-sm md:text-base"
+                            >
+                            <button 
+                                id="sendBtn" 
+                                class="px-4 md:px-6 py-2 md:py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 rounded-lg font-semibold transition transform hover:scale-105 flex-shrink-0 text-sm md:text-base"
+                            >
+                                <i class="fas fa-paper-plane"></i> <span class="hidden sm:inline">Send</span>
+                            </button>
+                        </div>
+                        <div id="voiceStatus" class="mt-2 text-xs md:text-sm text-center text-blue-300 hidden"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="mt-8 text-center text-sm text-gray-400 pb-4">
+        <p>Created by Lawrence C. Sullivan, M.D. © 2025</p>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
